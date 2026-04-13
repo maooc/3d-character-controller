@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>3D角色控制器</title>
+  <link rel="stylesheet" href="/src/main.css">
+</head>
+<body>
+  <div id="game-ui">
+    <div id="player-info">
+      <h3>角色状态</h3>
+      <p>生命值: <span id="health">100</span>/100</p>
+      <p>跳跃次数: <span id="jump-count">0</span></p>
+      <p>速度: <span id="speed">0</span> m/s</p>
+    </div>
+    <div id="controls-hint">
+      <p><strong>移动:</strong> WASD</p>
+      <p><strong>跳跃:</strong> SPACE</p>
+      <p><strong>冲刺:</strong> SHIFT</p>
+      <p><strong>攻击:</strong> 鼠标左键</p>
+      <p><strong>视角:</strong> 鼠标移动</p>
+    </div>
+  </div>
+  <div id="crosshair"></div>
+  <div id="container"></div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
