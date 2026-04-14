@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { createGround, createObstacles } from './environment.js';
-import { updateCharacter, createCharacter, checkGrounded, performJump, performAttack } from './character.js';
-import { applyGravity, checkCollisions } from './physics.js';
+import { createCharacter, performJump, performAttack } from './character.js';
 
 let scene, camera, renderer;
 let character;
@@ -20,8 +19,15 @@ const MOUSE_SENSITIVITY = 0.002;
 let velocity = new THREE.Vector3();
 let isGrounded = true;
 let jumpCount = 0;
-let maxJumps = 2;
-let health = 100;
+let maxJumps = 1;
+let coyoteTime = 0.1;
+let coyoteTimer = 0;
+let jumpBufferTime = 0.1;
+let jumpBufferTimer = 0;
+let cameraSmoothTime = 0.08;
+let rotationSmoothTime = 0.05;
+let targetCameraPosition = new THREE.Vector3();
+let targetRotationY = 0;
 let attackCooldown = 0;
 let isAttacking = false;
 
@@ -63,6 +69,8 @@ function init() {
   obstacles = createObstacles(scene);
   character = createCharacter();
   scene.add(character);
+  
+  targetRotationY = character.rotation.y;
 
   setupEventListeners();
   animate();
@@ -89,10 +97,8 @@ function onPointerLockChange() {
 function onKeyDown(event) {
   keys[event.code] = true;
 
-  if (event.code === 'Space' && jumpCount < maxJumps) {
-    performJump(character, velocity, JUMP_FORCE);
-    jumpCount++;
-    document.getElementById('jump-count').textContent = jumpCount;
+  if (event.code === 'Space') {
+    jumpBufferTimer = jumpBufferTime;
   }
 }
 
@@ -103,12 +109,10 @@ function onKeyUp(event) {
 function onMouseMove(event) {
   if (!isPointerLocked) return;
 
-  mouse.x += event.movementX * MOUSE_SENSITIVITY;
   mouse.y += event.movementY * MOUSE_SENSITIVITY;
-
   mouse.y = Math.max(-Math.PI / 2 + 0.1, Math.min(Math.PI / 2 - 0.1, mouse.y));
 
-  character.rotation.y -= event.movementX * MOUSE_SENSITIVITY;
+  targetRotationY -= event.movementX * MOUSE_SENSITIVITY;
 }
 
 function onMouseDown(event) {
@@ -129,17 +133,21 @@ function showAttackEffect() {
 }
 
 function updateMovement(deltaTime) {
+  character.rotation.y = smoothDamp(character.rotation.y, targetRotationY, rotationSmoothTime, deltaTime);
+  
   if (!isPointerLocked) return;
 
   const moveDirection = new THREE.Vector3();
   const forward = new THREE.Vector3();
   const right = new THREE.Vector3();
 
-  camera.getWorldDirection(forward);
-  forward.y = 0;
-  forward.normalize();
+  forward.set(
+    Math.sin(character.rotation.y),
+    0,
+    Math.cos(character.rotation.y)
+  ).normalize();
 
-  right.crossVectors(forward, new THREE.Vector3(0, 1, 0));
+  right.crossVectors(new THREE.Vector3(0, 1, 0), forward).normalize();
 
   let speed = MOVE_SPEED;
   if (keys['ShiftLeft'] || keys['ShiftRight']) {
@@ -163,15 +171,27 @@ function updateMovement(deltaTime) {
   document.getElementById('speed').textContent = Math.sqrt(velocity.x ** 2 + velocity.z ** 2).toFixed(1);
 }
 
-function updateCamera() {
+function smoothDamp(current, target, smoothTime, deltaTime) {
+  const t = 1 - Math.exp(-(deltaTime * 60) * smoothTime);
+  return current + (target - current) * t;
+}
+
+function updateCamera(deltaTime) {
   const cameraOffset = new THREE.Vector3(0, 3, 6);
 
   const offset = cameraOffset.clone();
   offset.applyAxisAngle(new THREE.Vector3(1, 0, 0), mouse.y);
   offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), character.rotation.y);
 
-  camera.position.copy(character.position).add(offset);
-  camera.lookAt(character.position.clone().add(new THREE.Vector3(0, 2, 0)));
+  targetCameraPosition.copy(character.position).add(offset);
+  
+  const smoothFactor = cameraSmoothTime;
+  camera.position.x = smoothDamp(camera.position.x, targetCameraPosition.x, smoothFactor, deltaTime);
+  camera.position.y = smoothDamp(camera.position.y, targetCameraPosition.y, smoothFactor, deltaTime);
+  camera.position.z = smoothDamp(camera.position.z, targetCameraPosition.z, smoothFactor, deltaTime);
+
+  const lookAtTarget = character.position.clone().add(new THREE.Vector3(0, 2, 0));
+  camera.lookAt(lookAtTarget);
 }
 
 function updatePhysics(deltaTime) {
@@ -182,13 +202,32 @@ function updatePhysics(deltaTime) {
   character.position.z += velocity.z * deltaTime;
 
   const groundHeight = 0;
-  if (character.position.y < groundHeight) {
+  const groundTolerance = 0.05;
+  
+  if (character.position.y <= groundHeight + groundTolerance && velocity.y <= 0) {
     character.position.y = groundHeight;
     velocity.y = 0;
-    isGrounded = true;
-    jumpCount = 0;
+    
+    if (!isGrounded) {
+      isGrounded = true;
+      jumpCount = 0;
+      coyoteTimer = coyoteTime;
+    }
   } else {
-    isGrounded = false;
+    if (isGrounded) {
+      isGrounded = false;
+    }
+    coyoteTimer -= deltaTime;
+  }
+  
+  jumpBufferTimer -= deltaTime;
+  
+  if (jumpBufferTimer > 0 && jumpCount < maxJumps && (isGrounded || coyoteTimer > 0)) {
+    performJump(character, velocity, JUMP_FORCE);
+    jumpCount++;
+    jumpBufferTimer = 0;
+    coyoteTimer = 0;
+    document.getElementById('jump-count').textContent = jumpCount;
   }
 
   const characterRadius = 0.5;
@@ -249,7 +288,7 @@ function animate() {
 
   updateMovement(deltaTime);
   updatePhysics(deltaTime);
-  updateCamera();
+  updateCamera(deltaTime);
   updateAnimation();
 
   if (attackCooldown > 0) {
