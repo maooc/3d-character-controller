@@ -1,3 +1,5 @@
+import * as THREE from 'three';
+
 export function createCharacter() {
   const characterGroup = new THREE.Group();
 
