@@ -1,3 +1,5 @@
+import * as THREE from 'three';
+
 export function applyGravity(velocity, gravity, deltaTime) {
   velocity.y += gravity * deltaTime;
 }
