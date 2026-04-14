@@ -1,3 +1,5 @@
+import * as THREE from 'three';
+
 export function createGround(scene) {
   const groundGeometry = new THREE.PlaneGeometry(200, 200, 50, 50);
   const groundMaterial = new THREE.MeshStandardMaterial({

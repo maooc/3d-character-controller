@@ -20,10 +20,20 @@ const MOUSE_SENSITIVITY = 0.002;
 let velocity = new THREE.Vector3();
 let isGrounded = true;
 let jumpCount = 0;
-let maxJumps = 2;
+let maxJumps = 1;
 let health = 100;
 let attackCooldown = 0;
 let isAttacking = false;
+let wasGrounded = true;
+let spacePressed = false;
+
+let cameraTargetPosition = new THREE.Vector3();
+let currentCameraPosition = new THREE.Vector3();
+let cameraVelocity = new THREE.Vector3();
+
+let targetRotationY = 0;
+let currentRotationY = 0;
+let rotationVelocity = 0;
 
 function init() {
   const container = document.getElementById('container');
@@ -89,7 +99,8 @@ function onPointerLockChange() {
 function onKeyDown(event) {
   keys[event.code] = true;
 
-  if (event.code === 'Space' && jumpCount < maxJumps) {
+  if (event.code === 'Space' && !spacePressed && isGrounded && jumpCount < maxJumps) {
+    spacePressed = true;
     performJump(character, velocity, JUMP_FORCE);
     jumpCount++;
     document.getElementById('jump-count').textContent = jumpCount;
@@ -98,6 +109,10 @@ function onKeyDown(event) {
 
 function onKeyUp(event) {
   keys[event.code] = false;
+
+  if (event.code === 'Space') {
+    spacePressed = false;
+  }
 }
 
 function onMouseMove(event) {
@@ -108,7 +123,7 @@ function onMouseMove(event) {
 
   mouse.y = Math.max(-Math.PI / 2 + 0.1, Math.min(Math.PI / 2 - 0.1, mouse.y));
 
-  character.rotation.y -= event.movementX * MOUSE_SENSITIVITY;
+  targetRotationY -= event.movementX * MOUSE_SENSITIVITY;
 }
 
 function onMouseDown(event) {
@@ -163,14 +178,38 @@ function updateMovement(deltaTime) {
   document.getElementById('speed').textContent = Math.sqrt(velocity.x ** 2 + velocity.z ** 2).toFixed(1);
 }
 
-function updateCamera() {
+function smoothDamp(current, target, velocity, smoothTime, deltaTime) {
+  smoothTime = Math.max(0.0001, smoothTime);
+  const omega = 2 / smoothTime;
+  const x = omega * deltaTime;
+  const exp = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
+  const change = current - target;
+  const temp = (velocity + omega * change) * deltaTime;
+  velocity = (velocity - omega * temp) * exp;
+  const result = target + (change + temp) * exp;
+  return { result, velocity };
+}
+
+function updateCamera(deltaTime) {
+  const rotationSmoothTime = 0.1;
+  const smoothResult = smoothDamp(currentRotationY, targetRotationY, rotationVelocity, rotationSmoothTime, deltaTime);
+  currentRotationY = smoothResult.result;
+  rotationVelocity = smoothResult.velocity;
+
+  character.rotation.y = currentRotationY;
+
   const cameraOffset = new THREE.Vector3(0, 3, 6);
 
   const offset = cameraOffset.clone();
   offset.applyAxisAngle(new THREE.Vector3(1, 0, 0), mouse.y);
-  offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), character.rotation.y);
+  offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), currentRotationY);
 
-  camera.position.copy(character.position).add(offset);
+  cameraTargetPosition.copy(character.position).add(offset);
+
+  const smoothFactor = 8 * deltaTime;
+  currentCameraPosition.lerp(cameraTargetPosition, Math.min(smoothFactor, 1));
+
+  camera.position.copy(currentCameraPosition);
   camera.lookAt(character.position.clone().add(new THREE.Vector3(0, 2, 0)));
 }
 
@@ -182,7 +221,8 @@ function updatePhysics(deltaTime) {
   character.position.z += velocity.z * deltaTime;
 
   const groundHeight = 0;
-  if (character.position.y < groundHeight) {
+  wasGrounded = isGrounded;
+  if (character.position.y <= groundHeight + 0.01) {
     character.position.y = groundHeight;
     velocity.y = 0;
     isGrounded = true;
@@ -249,7 +289,7 @@ function animate() {
 
   updateMovement(deltaTime);
   updatePhysics(deltaTime);
-  updateCamera();
+  updateCamera(deltaTime);
   updateAnimation();
 
   if (attackCooldown > 0) {
